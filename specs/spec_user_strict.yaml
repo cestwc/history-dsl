@@ -1,0 +1,27 @@
+pipeline: unix_history_priv_strict
+
+local_schema:
+  fields: [ts, cwd, argv, stdout]
+
+export_schema:
+  sid: {type: id, rotation: 24h}
+  cmd_tpl: {type: shape, name: command_template_v1}
+
+rules:
+  - map:
+      sid: {fn: sid_passthrough, args: []}
+  - map:
+      cmd_tpl:
+        fn: sanitize_command
+        args: [argv, cwd]
+        params:
+          scope: day
+          path_allow_segments: [usr, bin, tmp, var, etc, lib, dev, proc]
+          redact_keys: true
+          redact_password_flags: true
+          keep_extensions: false
+          keep_flags: false
+
+checks:
+  forbid_export_types: [string, path, timestamp, text]
+  assert: [order_preserved]

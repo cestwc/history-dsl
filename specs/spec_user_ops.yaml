@@ -1,0 +1,33 @@
+pipeline: unix_history_priv_ops
+
+local_schema:
+  fields: [ts, cwd, argv, stdout]
+
+export_schema:
+  sid: {type: id, rotation: 24h}
+  cwd_tok: {type: enum, name: dir_token}
+  cmd_family: {type: enum, name: cmd_family}
+  cmd_tpl: {type: shape, name: command_template_v1}
+
+rules:
+  - map:
+      sid: {fn: sid_passthrough, args: []}
+  - map:
+      cwd_tok: {fn: cwd_token, args: [cwd], params: {scope: day}}
+  - map:
+      cmd_family: {fn: cmd_family, args: [argv]}
+  - map:
+      cmd_tpl:
+        fn: sanitize_command
+        args: [argv, cwd]
+        params:
+          scope: day
+          path_allow_segments: [usr, bin, tmp, var, etc, lib, src, data, images, share, local, opt, dev, proc, log, logs]
+          redact_keys: true
+          redact_password_flags: true
+          keep_extensions: true
+          keep_flags: true
+
+checks:
+  forbid_export_types: [string, path, timestamp, text]
+  assert: [order_preserved]

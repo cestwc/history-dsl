@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.pyc
+
+# Data and generated outputs
+data/
+out_*/
+out_A/
+out_B/
+out_A_full/
+out_B_full/
+out_cmdtpl_A/
+out_cmdtpl_A_full/
+out_cmdtpl_B_full/
+out_specs/
+out_user/
+*.jsonl
+
+# Local/editor
+.DS_Store
