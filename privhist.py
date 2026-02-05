@@ -77,6 +77,49 @@ SAFE_LITERAL_TOKENS = {
     "docker",
     "kubectl",
 }
+PACKAGE_MANAGER_COMMANDS = {
+    "apt",
+    "apt-get",
+    "dnf",
+    "yum",
+    "pacman",
+    "pip",
+    "pip3",
+    "pipx",
+    "conda",
+    "mamba",
+    "micromamba",
+    "npm",
+    "yarn",
+}
+PACKAGE_SUBCOMMANDS = {
+    "apt": {"install", "remove", "purge"},
+    "apt-get": {"install", "remove", "purge"},
+    "dnf": {"install", "remove", "erase"},
+    "yum": {"install", "remove", "erase"},
+    "pip": {"install", "uninstall"},
+    "pip3": {"install", "uninstall"},
+    "pipx": {"install", "uninstall"},
+    "conda": {"install", "remove", "update", "create"},
+    "mamba": {"install", "remove", "update", "create"},
+    "micromamba": {"install", "remove", "update", "create"},
+    "npm": {"install", "i", "uninstall", "remove"},
+    "yarn": {"add", "remove"},
+}
+PACKAGE_OPTION_VALUE_FLAGS = {
+    "-n",
+    "--name",
+    "-c",
+    "--channel",
+    "-p",
+    "--prefix",
+    "-r",
+    "--requirement",
+    "--index-url",
+    "--extra-index-url",
+    "-f",
+    "--file",
+}
 COMMON_FILE_EXTS = {
     "zip",
     "tar",
@@ -303,9 +346,35 @@ class StdLib:
             return "<IP>"
         if self._is_hostname(tok):
             return self._entity_token("host", tok, scope=scope)
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", tok) and tok.islower() and len(tok) <= 10:
-            return tok
         return self._entity_token("ident", tok, scope=scope)
+
+    def _is_package_token(self, tok: str) -> bool:
+        if not tok or tok.startswith("-"):
+            return False
+        if "/" in tok or tok.startswith("~"):
+            return False
+        if tok in {"|", ">", ">>", "<", "2>", "2>>", "2>&1"}:
+            return False
+        # Common package formats: numpy, torch==2.3.1, conda-forge::pytorch, pkg>=1.0
+        return bool(re.fullmatch(r"[A-Za-z0-9_.+:-]+([<>=!~]=?[A-Za-z0-9*_.+-]+)?", tok))
+
+    def _detect_package_install_mode(self, argv: List[str]) -> bool:
+        if not argv:
+            return False
+        verb = argv[0]
+        if verb not in PACKAGE_MANAGER_COMMANDS:
+            return False
+        if verb == "pacman":
+            return any(x in {"-S", "-R", "-U"} for x in argv[1:4])
+        # Use first non-flag token as subcommand for most managers.
+        sub = None
+        for t in argv[1:]:
+            if not t.startswith("-"):
+                sub = t
+                break
+        if sub is None:
+            return False
+        return sub in PACKAGE_SUBCOMMANDS.get(verb, set())
 
     def _sanitize_path(
         self,
@@ -392,6 +461,8 @@ class StdLib:
         if scope not in {"session", "day", "device"}:
             raise ValueError(f"Unsupported token scope: {scope}")
         verb = argv[0]
+        install_mode = self._detect_package_install_mode(argv)
+        force_sanitize_next = False
 
         safe_literals = set(SAFE_LITERAL_TOKENS)
         if path_allow_segments:
@@ -449,7 +520,16 @@ class StdLib:
                 continue
 
             if tok.startswith("-"):
+                if tok in PACKAGE_OPTION_VALUE_FLAGS:
+                    force_sanitize_next = True
                 out.append(tok if keep_flags else "<FLAG>")
+                i += 1
+                continue
+
+            if force_sanitize_next:
+                force_sanitize_next = False
+            elif install_mode and self._is_package_token(tok):
+                out.append(tok)
                 i += 1
                 continue
 
